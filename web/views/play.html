@@ -130,7 +130,7 @@
       </div>
     </div>
       <script>
-        const channelId = {{ printf "%q" .ChannelID }};
+        const channelId = {{ .ChannelID }};
         let current43Mode = false;
         let playerModeIsHD = false;
         const playerBaseURL = {{ .player_url_js }};
@@ -245,11 +245,19 @@
           const savedPlayerMode = localStorage.getItem("playerMode_" + channelId);
           playerModeIsHD = savedPlayerMode === "hd";
           updatePlayerModeUI(playerModeIsHD);
+          const urlMode = new URLSearchParams(window.location.search).get("mode");
           const savedSource = localStorage.getItem("playSource_" + channelId);
-          if (savedSource === "ios" && iosAvailable) {
+          if (urlMode === "ios" && iosAvailable) {
+            playbackMode = "ios";
+          } else if (urlMode === "widevine") {
+            playbackMode = "widevine";
+          } else if (savedSource === "ios" && iosAvailable) {
             playbackMode = "ios";
           } else if (savedSource === "widevine") {
             playbackMode = "widevine";
+          }
+          if (urlMode === "ios" || urlMode === "widevine") {
+            localStorage.setItem("playSource_" + channelId, playbackMode);
           }
           updateSourceButtons();
 
