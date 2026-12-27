@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -123,6 +124,17 @@ func LoginSendOTPHandler(c *fiber.Ctx) error {
 		return err
 	}
 
+	if strings.EqualFold(strings.TrimSpace(formBody.Platform), "ios") {
+		result, err := utils.LoginSendOTPiOS(mobileNumber)
+		if err != nil {
+			utils.Log.Println(err)
+			return internalUtils.InternalServerError(c, err)
+		}
+		return c.JSON(fiber.Map{
+			"status":   result,
+			"platform": "ios",
+		})
+	}
 	result, err := utils.LoginSendOTP(mobileNumber)
 	if err != nil {
 		utils.Log.Println(err)
@@ -151,6 +163,15 @@ func LoginVerifyOTPHandler(c *fiber.Ctx) error {
 		return err
 	}
 
+	if strings.EqualFold(strings.TrimSpace(formBody.Platform), "ios") {
+		result, err := utils.LoginVerifyOTPiOS(mobileNumber, otp)
+		if err != nil {
+			utils.Log.Println(err)
+			return internalUtils.InternalServerError(c, "Internal server error")
+		}
+		Init()
+		return c.JSON(result)
+	}
 	result, err := utils.LoginVerifyOTP(mobileNumber, otp)
 	if err != nil {
 		utils.Log.Println(err)
@@ -158,6 +179,47 @@ func LoginVerifyOTPHandler(c *fiber.Ctx) error {
 	}
 	Init()
 	return c.JSON(result)
+}
+
+// EnsureFreshTokensIOS checks and refreshes the iOS session tokens if needed.
+func EnsureFreshTokensIOS() error {
+	tokenRefreshMutex.Lock()
+	defer tokenRefreshMutex.Unlock()
+
+	creds, err := utils.GetIOSCredentials()
+	if err != nil {
+		return fmt.Errorf("failed to get iOS credentials: %v", err)
+	}
+	if creds == nil || creds.AccessToken == "" {
+		return fmt.Errorf("iOS session is not logged in")
+	}
+	if creds.RefreshToken != "" && shouldRefreshToken(
+		creds.AccessToken,
+		creds.LastTokenRefreshTime,
+		jwtTokenRefreshLeadTime,
+		accessTokenFallbackTTL,
+		accessTokenFallbackLeadTime,
+		time.Now(),
+	) {
+		utils.Log.Println("iOS AccessToken is expired, refreshing...")
+		if err := utils.RefreshIOSAccessToken(); err != nil {
+			utils.Log.Printf("iOS AccessToken refresh failed: %v", err)
+		}
+	}
+	if creds.SSOToken != "" && shouldRefreshToken(
+		creds.SSOToken,
+		creds.LastSSOTokenRefreshTime,
+		jwtTokenRefreshLeadTime,
+		ssoTokenFallbackTTL,
+		ssoTokenFallbackLeadTime,
+		time.Now(),
+	) {
+		utils.Log.Println("iOS SSOToken is expired, refreshing...")
+		if err := utils.RefreshIOSSOToken(); err != nil {
+			utils.Log.Printf("iOS SSOToken refresh failed: %v", err)
+		}
+	}
+	return nil
 }
 
 // LogoutHandler is used to logout

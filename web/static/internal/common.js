@@ -155,3 +155,26 @@ function toggleCatchupMode() {
 document.addEventListener("DOMContentLoaded", function () {
   updateCatchupUI();
 });
+
+// Opens the login dialog pre-selected for the iOS (Apple HLS/FairPlay) flow.
+// If the current page has no login dialog, navigate to the home page with a flag.
+function openIOSLoginModal() {
+  const modal = document.getElementById("login_modal");
+  if (!modal) {
+    window.location.href = "/?ios_login=1";
+    return;
+  }
+  const select = document.getElementById("login_platform");
+  if (select) {
+    select.value = "ios";
+    if (typeof updateLoginPlatformUI === "function") {
+      updateLoginPlatformUI();
+    } else {
+      const warning = document.getElementById("ios_platform_warning");
+      if (warning) warning.classList.remove("hidden");
+    }
+  }
+  if (typeof modal.showModal === "function") {
+    modal.showModal();
+  }
+}

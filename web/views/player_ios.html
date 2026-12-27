@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JioTV Go — Apple HLS (FairPlay)</title>
+    <script src="/static/external/shaka-player.ui.js"></script>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: system-ui, sans-serif; }
+      #wrap { display: flex; flex-direction: column; height: 100%; }
+      #player { flex: 1; min-height: 0; }
+      video { width: 100%; height: 100%; background: #000; }
+      #log { max-height: 28%; overflow: auto; padding: 6px 10px; font-size: 12px; color: #9c9; background: rgba(0,0,0,.7); white-space: pre-wrap; display: none; }
+      #err { display: none; padding: 16px; text-align: center; }
+      #err button { margin-top: 10px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
+      #showlog { position: fixed; right: 8px; bottom: 8px; font-size: 11px; opacity: .35; background: #222; color: #ccc; border: 0; padding: 4px 8px; cursor: pointer; z-index: 99; }
+    </style>
+  </head>
+  <body>
+    <div id="wrap">
+      <div id="player">
+        <video id="video" controls playsinline autoplay></video>
+      </div>
+      <div id="err">
+        <div id="errmsg"></div>
+        <button id="switchwidevine" type="button">Switch to Widevine mode</button>
+      </div>
+      <div id="log"></div>
+    </div>
+    <button id="showlog" type="button">log</button>
+    <script>
+      (function () {
+        const CHANNEL_ID = {{ .ChannelID }};
+        const logEl = document.getElementById('log');
+        const video = document.getElementById('video');
+        const errEl = document.getElementById('err');
+        const errMsg = document.getElementById('errmsg');
+        const handledInit = new Set();
+        let mediaKeys = null;
+
+        function L() {
+          const s = Array.prototype.slice.call(arguments).map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ');
+          console.log(s);
+          logEl.textContent += s + '\n';
+        }
+        document.getElementById('showlog').onclick = function () {
+          logEl.style.display = logEl.style.display === 'block' ? 'none' : 'block';
+        };
+        document.getElementById('switchwidevine').onclick = function () {
+          window.top.location.href = '/play/' + encodeURIComponent(CHANNEL_ID) + '?mode=widevine';
+        };
+        function showError(msg) {
+          L('ERROR', msg);
+          errMsg.textContent = msg;
+          errEl.style.display = 'block';
+        }
+        function toUTF16(str, littleEndian) {
+          const buf = new ArrayBuffer(str.length * 2);
+          const v = new DataView(buf);
+          for (let i = 0; i < str.length; i++) v.setUint16(i * 2, str.charCodeAt(i), littleEndian);
+          return new Uint8Array(buf);
+        }
+        // Apple FairPlay init data blob (same as Shaka's FairPlay.initDataTransform)
+        function fairplayInitData(initData, contentId, cert) {
+          const utf8 = new TextDecoder().decode(new Uint8Array(initData));
+          const utf16 = toUTF16(utf8, true);
+          const cid = toUTF16(contentId, true);
+          const total = 4 + utf16.length + 4 + cid.length + 4 + cert.length;
+          const out = new Uint8Array(total);
+          const dv = new DataView(out.buffer);
+          let off = 0;
+          dv.setUint32(off, utf16.length, true); off += 4;
+          out.set(utf16, off); off += utf16.length;
+          dv.setUint32(off, cid.length, true); off += 4;
+          out.set(cid, off); off += cid.length;
+          dv.setUint32(off, cert.length, true); off += 4;
+          out.set(cert, off); off += cert.length;
+          return out;
+        }
+
+        async function start() {
+          try {
+            if (!window.isSecureContext) { showError('Apple HLS requires HTTPS (secure context).'); return; }
+            if (window.shaka && shaka.polyfill && shaka.polyfill.PatchedMediaKeysApple) {
+              shaka.polyfill.PatchedMediaKeysApple.install();
+            }
+            const r = await fetch('/ios/open/' + encodeURIComponent(CHANNEL_ID));
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok || j.error) {
+              showError('Could not start Apple HLS: ' + (j.error || ('HTTP ' + r.status)));
+              return;
+            }
+            // Preflight the manifest so that a 450 (not on Jio network) is
+            // detected immediately and reported clearly.
+            const mres = await fetch(j.manifest);
+            if (!mres.ok) {
+              if (mres.status === 450) {
+                showError('FPSLive CDN returned 450: a Jio network connection (iPhone tether / Jio ODU) is required for Apple HLS. You can switch to Widevine mode.');
+              } else {
+                showError('Manifest request failed (HTTP ' + mres.status + ').');
+              }
+              return;
+            }
+            if (!navigator.requestMediaKeySystemAccess) {
+              showError('This browser does not support EME/FairPlay. Use Safari.');
+              return;
+            }
+            const config = [{
+              initDataTypes: ['skd', 'sinf'],
+              videoCapabilities: [
+                { contentType: 'video/mp4; codecs="avc1.42E01E"' },
+                { contentType: 'video/mp4; codecs="avc1.4D401F"' },
+                { contentType: 'video/mp4; codecs="avc1.640028"' }
+              ],
+              distinctiveIdentifier: 'optional',
+              persistentState: 'optional'
+            }];
+            let access;
+            try {
+              access = await navigator.requestMediaKeySystemAccess('com.apple.fps', config);
+            } catch (e) {
+              showError('FairPlay EME not available: ' + e.message);
+              return;
+            }
+            mediaKeys = await access.createMediaKeys();
+            const certResp = await fetch(j.cert);
+            const cert = new Uint8Array(await certResp.arrayBuffer());
+            if (mediaKeys.setServerCertificate) {
+              try { await mediaKeys.setServerCertificate(cert); } catch (e) { L('setServerCertificate:', e.message); }
+            }
+            await video.setMediaKeys(mediaKeys);
+
+            video.addEventListener('encrypted', async function (e) {
+              try {
+                const initStr = new TextDecoder().decode(new Uint8Array(e.initData));
+                if (handledInit.has(initStr)) return;
+                handledInit.add(initStr);
+                const contentId = initStr.split('skd://').pop();
+                const rebuilt = fairplayInitData(e.initData, contentId, cert);
+                const session = mediaKeys.createSession();
+                session.addEventListener('message', async function (ev) {
+                  const spc = ev.message;
+                  const lr = await fetch(j.license, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/octet-stream' },
+                    body: spc
+                  });
+                  if (lr.status !== 200) {
+                    L('license HTTP ' + lr.status);
+                    return;
+                  }
+                  const ck = await lr.arrayBuffer();
+                  try { await session.update(ck); L('key installed'); }
+                  catch (uerr) { L('session.update failed', uerr.message); }
+                });
+                session.addEventListener('messageerror', function () { L('license messageerror'); });
+                try { await session.generateRequest(e.initDataType, rebuilt); }
+                catch (g) { L('generateRequest failed', g.message); }
+              } catch (err) {
+                L('encrypted handler error', err.message);
+              }
+            });
+
+            video.addEventListener('error', function () {
+              const ve = video.error;
+              showError('Video playback error' + (ve ? ' (' + ve.code + '): ' + (ve.message || '') : '') + '. Try switching to Widevine mode.');
+            });
+            video.addEventListener('playing', function () {
+              errEl.style.display = 'none';
+            });
+            video.src = j.manifest;
+            L('playing via Apple HLS (FairPlay)');
+            await video.play().catch(function (e) { L('autoplay:', e.message); });
+          } catch (err) {
+            showError('Error: ' + (err && err.message ? err.message : err));
+          }
+        }
+        start();
+      })();
+    </script>
+  </body>
+</html>

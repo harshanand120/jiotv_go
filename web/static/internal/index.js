@@ -42,6 +42,37 @@ const showOTPError = (message) => {
   otp_error_modal.showModal(); // skipcq: JS-0125
 };
 
+const getLoginPlatform = () => {
+  const platformElement = safeGetElementById("login_platform");
+  return platformElement ? platformElement.value : "android";
+};
+
+const updateLoginPlatformUI = () => {
+  const warning = safeGetElementById("ios_platform_warning");
+  if (!warning) {
+    return;
+  }
+  if (getLoginPlatform() === "ios") {
+    warning.classList.remove("hidden");
+  } else {
+    warning.classList.add("hidden");
+  }
+};
+
+window.updateLoginPlatformUI = updateLoginPlatformUI;
+
+const confirmIOSPlatform = () => {
+  if (getLoginPlatform() !== "ios") {
+    return true;
+  }
+  const confirmElement = safeGetElementById("ios_platform_confirm");
+  if (!confirmElement || !confirmElement.checked) {
+    showOTPError("Please confirm that you have a Jio internet connection for Apple HLS.");
+    return false;
+  }
+  return true;
+};
+
 const loginOTPClick = () => {
   const numberElement = safeGetElementById("number");
   if (!numberElement) {
@@ -52,8 +83,12 @@ const loginOTPClick = () => {
   if (!number) {
     return;
   }
+  if (!confirmIOSPlatform()) {
+    return;
+  }
+  const platform = getLoginPlatform();
 
-  postJSON("/login/sendOTP", { number: `+91${number}` })
+  postJSON("/login/sendOTP", { number: `+91${number}`, platform })
     .then((data) => {
       if (data.status) {
         verify_otp_modal.showModal(); // skipcq: JS-0125
@@ -77,12 +112,13 @@ const loginOTPVerifyClick = () => {
 
   const number = numberElement.value;
   const otp = otpElement.value;
+  const platform = getLoginPlatform();
 
   if (!number || !otp) {
     return;
   }
 
-  postJSON("/login/verifyOTP", { number: `+91${number}`, otp })
+  postJSON("/login/verifyOTP", { number: `+91${number}`, otp, platform })
     .then((data) => {
       if (data.status) {
         verify_otp_modal.close(); // skipcq: JS-0125
@@ -96,3 +132,20 @@ const loginOTPVerifyClick = () => {
       showOTPError("We couldn’t verify the OTP. Check your connection and try again.");
     });
 };
+
+
+// Auto-open iOS login modal when coming from the "Apple HLS login" button on other pages.
+(() => {
+  const urlParams = getCurrentUrlParams();
+  if (urlParams.get("ios_login") === "1") {
+    const modal = safeGetElementById("login_modal");
+    const select = safeGetElementById("login_platform");
+    if (modal && select && typeof modal.showModal === "function") {
+      select.value = "ios";
+      if (typeof updateLoginPlatformUI === "function") {
+        updateLoginPlatformUI();
+      }
+      modal.showModal();
+    }
+  }
+})();

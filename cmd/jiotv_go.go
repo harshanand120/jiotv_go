@@ -108,6 +108,13 @@ func JioTVServer(jiotvServerConfig JioTVServerConfig) error {
 	app.Post("/login/sendOTP", handlers.LoginSendOTPHandler)
 	app.Post("/login/verifyOTP", handlers.LoginVerifyOTPHandler)
 	app.Get("/logout", handlers.LogoutHandler)
+	// iOS (FairPlay / Apple HLS) proxy routes
+	app.Get("/ios/open/:id", handlers.IOSOpenHandler)
+	app.Get("/ios/player/:id", handlers.IOSPlayerHandler)
+	app.Get("/ios/live/:id", handlers.IOSLiveHandler)
+	app.Get("/ios/:sid/cert", handlers.IOSCertHandler)
+	app.Post("/ios/:sid/key", handlers.IOSKeyHandler)
+	app.Get("/ios/:sid/*", handlers.IOSProxyHandler)
 	app.Get("/live/mpd/:channelID", handlers.LiveManifestMpdHandler)
 	app.Post("/live/key/:channelID", handlers.LiveManifestKeyHandler)
 	app.Get("/live/:id", handlers.LiveHandler)

@@ -206,6 +206,7 @@ func IndexHandler(c *fiber.Ctx) error {
 		"Channels":         nil,
 		"PremiumProviders": premiumProviders,
 		"IsNotLoggedIn":    !utils.CheckLoggedIn(),
+		"IOSLoggedIn":      utils.HasIOSCredentials(),
 		"Categories":       television.CategoryMap,
 		"Languages":        television.LanguageMap,
 		"Qualities": map[string]string{
@@ -1070,7 +1071,16 @@ func RenderTSHandler(c *fiber.Ctx) error {
 }
 
 func setChannelPlaybackURLs(channels []television.Channel, hostURL string) {
+	setChannelPlaybackURLsWithPlatform(channels, hostURL, "")
+}
+
+func setChannelPlaybackURLsWithPlatform(channels []television.Channel, hostURL, platform string) {
 	for i := range channels {
+		if platform == "ios" && !isCustomChannel(channels[i].ID) {
+			channels[i].URL = fmt.Sprintf("%s/ios/live/%s", hostURL, channels[i].ID)
+			channels[i].KeyURL = ""
+			continue
+		}
 		if EnableDRM && utils.ContainsString(channels[i].ID, drmList) {
 			channels[i].URL = fmt.Sprintf("%s/live/mpd/%s", hostURL, channels[i].ID)
 			channels[i].KeyURL = fmt.Sprintf("%s/live/key/%s", hostURL, channels[i].ID)
@@ -1091,6 +1101,7 @@ func ChannelsHandler(c *fiber.Ctx) error {
 	languages := strings.TrimSpace(c.Query("l"))
 	skipGenres := strings.TrimSpace(c.Query("sg"))
 	subFilter := strings.TrimSpace(c.Query("sub"))
+	platform := strings.ToLower(strings.TrimSpace(c.Query("platform")))
 	apiResponse, err := television.Channels()
 	if err != nil {
 		return ErrorMessageHandler(c, err)
@@ -1101,7 +1112,7 @@ func ChannelsHandler(c *fiber.Ctx) error {
 	// Check if the query parameter "type" is set to "m3u"
 	if c.Query("type") == "m3u" {
 		// Create an M3U playlist
-		m3uContent := GenerateM3UPlaylist(apiResponse.Result, hostURL, quality, splitCategory, languages, skipGenres, subFilter)
+		m3uContent := GenerateM3UPlaylistWithPlatform(apiResponse.Result, hostURL, quality, splitCategory, languages, skipGenres, subFilter, platform)
 
 		// Set the Content-Disposition header for file download
 		c.Set("Content-Disposition", "attachment; filename=jiotv_playlist.m3u")
@@ -1109,7 +1120,7 @@ func ChannelsHandler(c *fiber.Ctx) error {
 		return c.SendStream(strings.NewReader(m3uContent))
 	}
 
-	setChannelPlaybackURLs(apiResponse.Result, hostURL)
+	setChannelPlaybackURLsWithPlatform(apiResponse.Result, hostURL, platform)
 
 	return c.JSON(apiResponse)
 }
@@ -1299,13 +1310,29 @@ func PlayHandler(c *fiber.Ctx) error {
 	} else {
 		player_url = "/player/" + id + "?q=" + quality
 	}
+	widevineURL := player_url
+	iosAvailable := utils.HasIOSCredentials() && !isCustomChannel(id)
+	iosURL := "/ios/player/" + id + "?q=" + quality
+	if iosAvailable {
+		mode := strings.ToLower(strings.TrimSpace(c.Query("mode")))
+		if mode == "ios" {
+			player_url = iosURL
+		} else if mode == "" && isSafariUserAgent(c.Get("User-Agent")) {
+			player_url = iosURL
+		}
+	}
 	playerURLJSON, _ := json.Marshal(player_url)
-	internalUtils.SetCacheHeader(c, 3600)
+	widevineJSON, _ := json.Marshal(widevineURL)
+	iosPlayerJSON, _ := json.Marshal(iosURL)
+	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.Render("views/play", fiber.Map{
-		"Title":         Title,
-		"player_url":    player_url,
-		"player_url_js": template.JS(playerURLJSON),
-		"ChannelID":     id,
+		"Title":             Title,
+		"player_url":        player_url,
+		"player_url_js":     template.JS(playerURLJSON),
+		"ChannelID":         id,
+		"IOSAvailable":      iosAvailable,
+		"widevinePlayerURL": template.JS(widevineJSON),
+		"iosPlayerURL":      template.JS(iosPlayerJSON),
 	})
 }
 
@@ -1333,7 +1360,12 @@ func PlaylistHandler(c *fiber.Ctx) error {
 	languages := c.Query("l")
 	skipGenres := c.Query("sg")
 	subFilter := c.Query("sub")
-	return c.Redirect("/channels?type=m3u&q="+quality+"&c="+splitCategory+"&l="+languages+"&sg="+skipGenres+"&sub="+subFilter, fiber.StatusMovedPermanently)
+	platform := strings.ToLower(strings.TrimSpace(c.Query("platform")))
+	redirect := "/channels?type=m3u&q=" + quality + "&c=" + splitCategory + "&l=" + languages + "&sg=" + skipGenres + "&sub=" + subFilter
+	if platform != "" {
+		redirect += "&platform=" + platform
+	}
+	return c.Redirect(redirect, fiber.StatusMovedPermanently)
 }
 
 // ImageHandler loads image from JioTV server
@@ -1363,6 +1395,10 @@ func DASHTimeHandler(c *fiber.Ctx) error {
 
 // GenerateM3UPlaylist generates an M3U playlist string from a list of channels
 func GenerateM3UPlaylist(channels []television.Channel, hostURL, quality, splitCategory, languages, skipGenres, subFilter string) string {
+	return GenerateM3UPlaylistWithPlatform(channels, hostURL, quality, splitCategory, languages, skipGenres, subFilter, "")
+}
+
+func GenerateM3UPlaylistWithPlatform(channels []television.Channel, hostURL, quality, splitCategory, languages, skipGenres, subFilter, platform string) string {
 	var m3uContent strings.Builder
 	m3uContent.WriteString("#EXTM3U x-tvg-url=\"")
 	m3uContent.WriteString(hostURL)
@@ -1392,7 +1428,9 @@ func GenerateM3UPlaylist(channels []television.Channel, hostURL, quality, splitC
 		var channelURL string
 		var kodiProps string
 
-		if EnableDRM && utils.ContainsString(channel.ID, drmList) {
+		if platform == "ios" && !isCustomChannel(channel.ID) {
+			channelURL = fmt.Sprintf("%s/ios/live/%s", hostURL, channel.ID)
+		} else if EnableDRM && utils.ContainsString(channel.ID, drmList) {
 			if quality != "" {
 				channelURL = fmt.Sprintf("%s/live/mpd/%s?q=%s", hostURL, channel.ID, quality)
 			} else {

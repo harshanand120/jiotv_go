@@ -172,6 +172,14 @@
         </button>
       {{else}}
         <button
+          onclick="openIOSLoginModal()"
+          class="btn btn-outline btn-md"
+          aria-label="Sign in with iOS for Apple HLS (FairPlay)"
+          title="Sign in with the iOS flow to enable Apple HLS (requires a Jio network connection)"
+        >
+          Apple HLS login
+        </button>
+        <button
           onclick="window.location.href='/logout'"
           class="btn btn-outline btn-error btn-md"
           aria-label="Logout from account"

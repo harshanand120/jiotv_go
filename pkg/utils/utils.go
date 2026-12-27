@@ -348,6 +348,9 @@ func Logout() error {
 		Log.Printf("PerformServerLogout failed: %v", err)
 	}
 
+	// Delete the iOS session tokens as well
+	_ = DeleteIOSCredentials()
+
 	// Delete all key-value pairs from the store using batch operations
 	return ExecuteBatchStoreOperations(BatchStoreOperations{
 		Deletes: []string{

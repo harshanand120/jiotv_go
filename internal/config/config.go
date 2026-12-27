@@ -40,6 +40,10 @@ type JioTVConfig struct {
 	DefaultCategories []int `yaml:"default_categories" env:"JIOTV_DEFAULT_CATEGORIES" json:"default_categories" toml:"default_categories"`
 	// DefaultLanguages is the list of language IDs to display on the default web page. Default: []
 	DefaultLanguages []int `yaml:"default_languages" env:"JIOTV_DEFAULT_LANGUAGES" json:"default_languages" toml:"default_languages"`
+	// IOSGatewayDevice is the network interface used for Jio iOS/FairPlay (FPSLive CDN)
+	// requests. The FPSLive CDN only serves clients on the Jio network (e.g. an iPhone
+	// USB tether interface, or a Jio ODU/eSIM WAN interface). Empty = no binding.
+	IOSGatewayDevice string `yaml:"ios_gateway_device" env:"JIOTV_IOS_GATEWAY_DEVICE" json:"ios_gateway_device" toml:"ios_gateway_device"`
 }
 
 // Cfg is the global config variable

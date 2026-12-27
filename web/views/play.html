@@ -48,6 +48,34 @@
               </svg>
             </button>
           </div>
+          {{ if .IOSAvailable }}
+          <div class="mt-2 flex justify-center gap-2" id="player-source-toggle">
+            <button id="mode-widevine-btn" type="button" class="btn btn-sm btn-outline mode-toggle-btn" onclick="setPlaybackMode('widevine')">Widevine</button>
+            <button id="mode-ios-btn" type="button" class="btn btn-sm btn-outline mode-toggle-btn" onclick="setPlaybackMode('ios')">Apple HLS (FairPlay)</button>
+          </div>
+          {{ end }}
+          <style>
+            .mode-toggle-btn {
+              transition: transform 0.2s ease, box-shadow 0.2s ease,
+                border-color 0.2s ease, background-color 0.2s ease,
+                color 0.2s ease;
+            }
+            .mode-toggle-btn:hover,
+            .mode-toggle-btn:focus-visible {
+              transform: translateY(-3px);
+              border-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
+              box-shadow: 0 12px 28px -12px
+                color-mix(in oklab, var(--color-primary) 45%, transparent);
+            }
+            .mode-toggle-btn.btn-active {
+              transform: translateY(-3px);
+              border-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
+              box-shadow: 0 12px 28px -12px
+                color-mix(in oklab, var(--color-primary) 45%, transparent);
+              background-color: color-mix(in oklab, var(--color-primary) 20%, transparent);
+              color: var(--color-primary);
+            }
+          </style>
         </div>
         
         <!-- Sidebar section (Now Playing EPG only) -->
@@ -106,6 +134,10 @@
         let current43Mode = false;
         let playerModeIsHD = false;
         const playerBaseURL = {{ .player_url_js }};
+        const iosAvailable = {{ if .IOSAvailable }}true{{ else }}false{{ end }};
+        const widevinePlayerURL = {{ .widevinePlayerURL }};
+        const iosPlayerURL = {{ .iosPlayerURL }};
+        let playbackMode = (typeof playerBaseURL === "string" && playerBaseURL.indexOf("/ios/") === 0) ? "ios" : "widevine";
 
         // SVG icon constants
         const DOWN_ARROW_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-6"><path fill-rule="evenodd" d="M12 2.25a.75.75 0 0 1 .75.75v16.19l6.22-6.22a.75.75 0 1 1 1.06 1.06l-7.5 7.5a.75.75 0 0 1-1.06 0l-7.5-7.5a.75.75 0 1 1 1.06-1.06l6.22 6.22V3a.75.75 0 0 1 .75-.75Z" clip-rule="evenodd" /></svg>';
@@ -152,15 +184,44 @@
             return;
           }
 
-          if (!playerBaseURL) {
+          let base = playerBaseURL;
+          if (playbackMode === "ios" && iosAvailable) {
+            base = iosPlayerURL;
+          } else if (playbackMode === "widevine") {
+            base = widevinePlayerURL || playerBaseURL;
+          }
+          if (!base) {
             return;
           }
 
-          const playerModeParam = playerModeIsHD ? "hd" : "auto";
-          const parsedUrl = new URL(playerBaseURL, window.location.origin);
-          parsedUrl.searchParams.set("pm", playerModeParam);
+          const parsedUrl = new URL(base, window.location.origin);
+          if (playbackMode !== "ios") {
+            const playerModeParam = playerModeIsHD ? "hd" : "auto";
+            parsedUrl.searchParams.set("pm", playerModeParam);
+          }
 
           playerIframe.src = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
+        }
+
+        function updateSourceButtons() {
+          const wvBtn = document.getElementById("mode-widevine-btn");
+          const iosBtn = document.getElementById("mode-ios-btn");
+          if (wvBtn) wvBtn.classList.toggle("btn-active", playbackMode !== "ios");
+          if (iosBtn) iosBtn.classList.toggle("btn-active", playbackMode === "ios");
+        }
+
+        function setPlaybackMode(mode) {
+          if (mode === "ios" && !iosAvailable) {
+            return;
+          }
+          const nextMode = mode === "ios" ? "ios" : "widevine";
+          if (nextMode === playbackMode) {
+            return;
+          }
+          playbackMode = nextMode;
+          localStorage.setItem("playSource_" + channelId, playbackMode);
+          updateSourceButtons();
+          applyPlayerModeToIframe();
         }
 
         function togglePlayerMode() {
@@ -184,6 +245,13 @@
           const savedPlayerMode = localStorage.getItem("playerMode_" + channelId);
           playerModeIsHD = savedPlayerMode === "hd";
           updatePlayerModeUI(playerModeIsHD);
+          const savedSource = localStorage.getItem("playSource_" + channelId);
+          if (savedSource === "ios" && iosAvailable) {
+            playbackMode = "ios";
+          } else if (savedSource === "widevine") {
+            playbackMode = "widevine";
+          }
+          updateSourceButtons();
 
           applyPlayerModeToIframe();
         });

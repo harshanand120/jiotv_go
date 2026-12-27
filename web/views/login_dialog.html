@@ -21,6 +21,22 @@
         minlength="10"
         maxlength="10"
       />
+      <label for="login_platform" class="label text-sm font-medium">Login type</label>
+      <select id="login_platform" class="select select-bordered w-full" onchange="updateLoginPlatformUI()">
+        <option value="android" selected>Android — Widevine</option>
+        <option value="ios">iOS — Apple HLS (FairPlay)</option>
+      </select>
+      <div id="ios_platform_warning" class="hidden rounded-xl border border-warning/50 bg-warning/10 p-3 text-xs leading-5">
+        <p>
+          Apple HLS playback requires a <strong>Jio internet connection</strong>
+          (a Jio SIM gateway, e.g. iPhone USB tether or a Jio ODU/eSIM WAN).
+          Without it, Apple HLS channels return 450 and you can still switch to Widevine mode.
+        </p>
+        <label class="mt-2 flex items-start gap-2 cursor-pointer">
+          <input id="ios_platform_confirm" type="checkbox" class="checkbox checkbox-warning checkbox-sm mt-0.5" />
+          <span>I understand and want to log in with the iOS flow.</span>
+        </label>
+      </div>
       <button onclick="loginOTPClick()" class="btn btn-primary w-full">Send OTP</button>
     </div>
   </form>

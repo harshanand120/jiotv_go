@@ -4,6 +4,8 @@ package handlers
 type LoginSendOTPRequestBodyData struct {
 	// Mobile number of Jio account
 	MobileNumber string `json:"number" xml:"number" form:"number"`
+	// Platform to log in with: "android" (default) or "ios"
+	Platform string `json:"platform" xml:"platform" form:"platform"`
 }
 
 // LoginVerifyOTPRequestBodyData  represents Request body for OTP verification request
@@ -12,6 +14,8 @@ type LoginVerifyOTPRequestBodyData struct {
 	MobileNumber string `json:"number" xml:"number" form:"number"`
 	// OTP received on mobile number
 	OTP string `json:"otp" xml:"otp" form:"otp"`
+	// Platform to log in with: "android" (default) or "ios"
+	Platform string `json:"platform" xml:"platform" form:"platform"`
 }
 
 // RefreshTokenResponse represents Response body for refresh token request
