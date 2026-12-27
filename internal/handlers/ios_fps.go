@@ -419,7 +419,10 @@ func IOSProxyHandler(c *fiber.Ctx) error {
 	if err != nil {
 		utils.Log.Printf("IOS proxy fetch error %s: %v", rest, err)
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{
-			"error": err.Error(), "code": "gateway_fetch_failed",
+			"error":   "jio_network_required",
+			"code":    "jio_network_required",
+			"message": "Jio network gateway unavailable (" + device + "): reconnect the iPhone tether / Jio ODU, or switch to Widevine mode.",
+			"detail":  err.Error(),
 		})
 	}
 	defer resp.Body.Close()

@@ -94,8 +94,15 @@
             // detected immediately and reported clearly.
             const mres = await fetch(j.manifest);
             if (!mres.ok) {
-              if (mres.status === 450) {
-                showError('FPSLive CDN returned 450: a Jio network connection (iPhone tether / Jio ODU) is required for Apple HLS. You can switch to Widevine mode.');
+              let mj = {};
+              const mct = mres.headers.get('content-type') || '';
+              if (mct.indexOf('application/json') !== -1) {
+                mj = await mres.json().catch(() => ({}));
+              }
+              if (mres.status === 450 || mj.code === 'jio_network_required') {
+                showError((mj.message || 'FPSLive CDN returned 450: a Jio network connection (iPhone tether / Jio ODU) is required for Apple HLS.') + ' You can switch to Widevine mode.');
+              } else if (mj.message || mj.error) {
+                showError('Manifest request failed: ' + (mj.message || mj.error));
               } else {
                 showError('Manifest request failed (HTTP ' + mres.status + ').');
               }
