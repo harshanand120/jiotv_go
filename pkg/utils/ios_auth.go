@@ -3,6 +3,7 @@ package utils
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -23,6 +24,9 @@ type IOSCredentials struct {
 	AccessToken             string
 	RefreshToken            string
 	SSOToken                string
+	DeviceID                string
+	UniqueID                string
+	CRM                     string
 	LastTokenRefreshTime    string
 	LastSSOTokenRefreshTime string
 }
@@ -60,7 +64,18 @@ func randomUUID() string {
 		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// GetIOSCredentials returns the stored iOS session credentials.
+// randomDeviceID generates a 16-character hex device id for the iOS session,
+// matching the format of the Android device id.
+func randomDeviceID() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return randomUUID()
+	}
+	return hex.EncodeToString(b)
+}
+
+// GetIOSCredentials returns the stored iOS session credentials. Legacy stores
+// that predate the separate iOS device identity fall back to the shared values.
 func GetIOSCredentials() (*IOSCredentials, error) {
 	accessToken := getStoreValue("iosAccessToken")
 	refreshToken := getStoreValue("iosRefreshToken")
@@ -68,10 +83,25 @@ func GetIOSCredentials() (*IOSCredentials, error) {
 	if accessToken == "" && refreshToken == "" && ssoToken == "" {
 		return nil, nil
 	}
+	deviceID := getStoreValue("iosDeviceId")
+	if deviceID == "" {
+		deviceID = GetDeviceID()
+	}
+	uniqueID := getStoreValue("iosUniqueId")
+	if uniqueID == "" {
+		uniqueID = getStoreValue("uniqueId")
+	}
+	crm := getStoreValue("iosCRM")
+	if crm == "" {
+		crm = getStoreValue("crm")
+	}
 	return &IOSCredentials{
 		AccessToken:             accessToken,
 		RefreshToken:            refreshToken,
 		SSOToken:                ssoToken,
+		DeviceID:                deviceID,
+		UniqueID:                uniqueID,
+		CRM:                     crm,
 		LastTokenRefreshTime:    getStoreValue("iosLastTokenRefreshTime"),
 		LastSSOTokenRefreshTime: getStoreValue("iosLastSSOTokenRefreshTime"),
 	}, nil
@@ -89,6 +119,15 @@ func WriteIOSCredentials(creds *IOSCredentials) error {
 		"iosAccessToken":  creds.AccessToken,
 		"iosRefreshToken": creds.RefreshToken,
 		"iosSsoToken":     creds.SSOToken,
+	}
+	if creds.DeviceID != "" {
+		sets["iosDeviceId"] = creds.DeviceID
+	}
+	if creds.UniqueID != "" {
+		sets["iosUniqueId"] = creds.UniqueID
+	}
+	if creds.CRM != "" {
+		sets["iosCRM"] = creds.CRM
 	}
 	if creds.LastTokenRefreshTime != "" {
 		sets["iosLastTokenRefreshTime"] = creds.LastTokenRefreshTime
@@ -110,6 +149,9 @@ func DeleteIOSCredentials() error {
 			"iosAccessToken",
 			"iosRefreshToken",
 			"iosSsoToken",
+			"iosDeviceId",
+			"iosUniqueId",
+			"iosCRM",
 			"iosLastTokenRefreshTime",
 			"iosLastSSOTokenRefreshTime",
 		},
@@ -189,8 +231,11 @@ type iosExchangeResponse struct {
 // v1 exchangetoken) and stores the resulting iOS session.
 func LoginVerifyOTPiOS(number, otp string) (map[string]string, error) {
 	encodedNumber := base64.StdEncoding.EncodeToString([]byte(number))
-	deviceID := GetDeviceID()
-	uniqueID := getStoreValue("uniqueId")
+	deviceID := getStoreValue("iosDeviceId")
+	if deviceID == "" {
+		deviceID = randomDeviceID()
+	}
+	uniqueID := getStoreValue("iosUniqueId")
 	if uniqueID == "" {
 		uniqueID = randomUUID()
 	}
@@ -235,6 +280,9 @@ func LoginVerifyOTPiOS(number, otp string) (map[string]string, error) {
 	refreshToken := verifyResp.Data.RefreshToken
 	subscriberID := verifyResp.Data.SessionAttributes.User.SubscriberID
 	unique := verifyResp.Data.SessionAttributes.User.Unique
+	if subscriberID == "" {
+		subscriberID = getStoreValue("iosCRM")
+	}
 	if subscriberID == "" {
 		subscriberID = getStoreValue("crm")
 	}
@@ -298,16 +346,13 @@ func LoginVerifyOTPiOS(number, otp string) (map[string]string, error) {
 	}
 
 	now := strconv.FormatInt(time.Now().Unix(), 10)
-	if err := ExecuteBatchStoreOperations(BatchStoreOperations{Sets: map[string]string{
-		"crm":      subscriberID,
-		"uniqueId": uniqueID,
-	}}); err != nil {
-		return nil, err
-	}
 	if err := WriteIOSCredentials(&IOSCredentials{
 		AccessToken:             accessToken,
 		RefreshToken:            refreshToken,
 		SSOToken:                ssoToken,
+		DeviceID:                deviceID,
+		UniqueID:                uniqueID,
+		CRM:                     subscriberID,
 		LastTokenRefreshTime:    now,
 		LastSSOTokenRefreshTime: now,
 	}); err != nil {
@@ -335,9 +380,13 @@ func RefreshIOSAccessToken() error {
 	if creds == nil || creds.RefreshToken == "" {
 		return fmt.Errorf("iOS refreshToken is empty")
 	}
+	deviceID := creds.DeviceID
+	if deviceID == "" {
+		deviceID = GetDeviceID()
+	}
 	requestBody, err := json.Marshal(map[string]string{
 		"appName":      "RJIL_JioTV",
-		"deviceId":     GetDeviceID(),
+		"deviceId":     deviceID,
 		"refreshToken": creds.RefreshToken,
 	})
 	if err != nil {
@@ -389,8 +438,14 @@ func RefreshIOSSOToken() error {
 	if creds == nil || creds.SSOToken == "" {
 		return fmt.Errorf("iOS ssoToken is empty")
 	}
-	uniqueID := getStoreValue("uniqueId")
-	deviceID := GetDeviceID()
+	uniqueID := creds.UniqueID
+	if uniqueID == "" {
+		uniqueID = getStoreValue("uniqueId")
+	}
+	deviceID := creds.DeviceID
+	if deviceID == "" {
+		deviceID = GetDeviceID()
+	}
 	req := fasthttp.AcquireRequest()
 	defer fasthttp.ReleaseRequest(req)
 	req.SetRequestURI(urls.RefreshSSOTokenURL)

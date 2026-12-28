@@ -124,9 +124,18 @@ func iosGetFPS(channelID string) (*iosFPSInfo, error) {
 	if sso == "" {
 		sso = storeGetString("ssoToken")
 	}
-	crm := storeGetString("crm")
-	uniqueID := storeGetString("uniqueId")
-	deviceID := utils.GetDeviceID()
+	crm := creds.CRM
+	if crm == "" {
+		crm = storeGetString("crm")
+	}
+	uniqueID := creds.UniqueID
+	if uniqueID == "" {
+		uniqueID = storeGetString("uniqueId")
+	}
+	deviceID := creds.DeviceID
+	if deviceID == "" {
+		deviceID = utils.GetDeviceID()
+	}
 	form := url.Values{}
 	form.Set("channel_id", channelID)
 	form.Set("stream_type", "Seek")
@@ -297,9 +306,18 @@ func IOSKeyHandler(c *fiber.Ctx) error {
 	if sso == "" {
 		sso = storeGetString("ssoToken")
 	}
-	deviceID := utils.GetDeviceID()
-	uniqueID := storeGetString("uniqueId")
-	crm := storeGetString("crm")
+	deviceID := creds.DeviceID
+	if deviceID == "" {
+		deviceID = utils.GetDeviceID()
+	}
+	uniqueID := creds.UniqueID
+	if uniqueID == "" {
+		uniqueID = storeGetString("uniqueId")
+	}
+	crm := creds.CRM
+	if crm == "" {
+		crm = storeGetString("crm")
+	}
 	payload, _ := json.Marshal(map[string]string{"Spc": base64.StdEncoding.EncodeToString(spc)})
 	req, err := http.NewRequest(http.MethodPost, s.FPSKey, bytes.NewReader(payload))
 	if err != nil {
@@ -390,6 +408,15 @@ func IOSProxyHandler(c *fiber.Ctx) error {
 	iosToken := ""
 	if creds != nil {
 		iosToken = creds.AccessToken
+		if creds.CRM != "" {
+			crm = creds.CRM
+		}
+		if creds.UniqueID != "" {
+			uniqueID = creds.UniqueID
+		}
+		if creds.DeviceID != "" {
+			deviceID = creds.DeviceID
+		}
 	}
 	req.Header.Set("Langid", "6")
 	req.Header.Set("Subscriberid", crm)
