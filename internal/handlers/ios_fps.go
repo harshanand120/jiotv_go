@@ -218,6 +218,13 @@ func IOSOpenHandler(c *fiber.Ctx) error {
 	fps, err := iosGetFPS(channelID)
 	if err != nil {
 		utils.Log.Printf("IOS open failed: %v", err)
+		if strings.Contains(err.Error(), "no fps block") {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+				"error":   "This channel does not have an Apple HLS/FairPlay stream in the Jio iOS API. Use Widevine mode.",
+				"code":    "fairplay_unavailable",
+				"message": "This channel does not have an Apple HLS/FairPlay stream. Switch to Widevine mode.",
+			})
+		}
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{
 			"error": err.Error(), "code": "ios_open_failed",
 		})

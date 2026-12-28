@@ -87,7 +87,11 @@
             const r = await fetch('/ios/open/' + encodeURIComponent(CHANNEL_ID));
             const j = await r.json().catch(() => ({}));
             if (!r.ok || j.error) {
-              showError('Could not start Apple HLS: ' + (j.error || ('HTTP ' + r.status)));
+              if (j.code === 'fairplay_unavailable') {
+                showError(j.message || 'This channel does not have an Apple HLS/FairPlay stream. Switch to Widevine mode.');
+              } else {
+                showError('Could not start Apple HLS: ' + (j.error || ('HTTP ' + r.status)));
+              }
               return;
             }
             // Preflight the manifest so that a 450 (not on Jio network) is
